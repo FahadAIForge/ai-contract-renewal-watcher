@@ -1,0 +1,15 @@
+{
+ "business": "Spice House Cafe",
+ "as_of": "2026-12-01",
+ "contracts": [
+  {
+   "auto_renew": true,
+   "end_date": "2027-01-15",
+   "escalator_pct": 0,
+   "notice_days": 60,
+   "price_per_month_usd": 95,
+   "supplier": "Internet provider",
+   "type": "vendor"
+  }
+ ]
+}
