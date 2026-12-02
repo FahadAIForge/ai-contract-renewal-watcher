@@ -1,0 +1,392 @@
+{
+ "id": "5CmgdJHNvOLeDbaG",
+ "active": false,
+ "connections": {
+  "Submit Contract Register": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Compute Notice Deadlines",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Compute Notice Deadlines": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Band Urgency",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Band Urgency": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Flag Auto-Renew + Escalator",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Flag Auto-Renew + Escalator": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Route Flags",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Route Flags": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Review Flagged",
+      "type": "main"
+     }
+    ],
+    [
+     {
+      "index": 0,
+      "node": "Clean Review",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Review Flagged": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Parse Review",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Parse Review": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Draft Notice Letter",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Draft Notice Letter": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Merge",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Clean Review": {
+   "main": [
+    [
+     {
+      "index": 1,
+      "node": "Merge",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Merge": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Build Renewal Report",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Build Renewal Report": {
+   "main": [
+    [
+     {
+      "index": 0,
+      "node": "Respond \u2014 Renewal Report",
+      "type": "main"
+     }
+    ]
+   ]
+  },
+  "Groq Chat Model": {
+   "ai_languageModel": [
+    [
+     {
+      "index": 0,
+      "node": "Review Flagged",
+      "type": "ai_languageModel"
+     }
+    ]
+   ]
+  }
+ },
+ "name": "AI Contract Renewal Watcher",
+ "nodes": [
+  {
+   "id": "5e2ab08f-2407-4819-bf8e-840697bea336",
+   "name": "README Note",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "color": 4,
+    "content": "## AI Contract Renewal Watcher (demo cafe, Peshawar)\nA small business POSTs its contract register (supplier, type, end date, notice days, auto-renew Y/N, price, escalator %). Code computes each notice deadline deterministically (end date \u2212 notice days) and bands it MISSED (deadline passed) / URGENT (\u226430 days) / SOON (31\u201360) / SAFE (>60). Only non-SAFE contracts get flags (auto-renew trap, escalator, MISSED locked-in). AI reviews ONLY the flagged contracts and writes a renewal decision brief (cancel / renegotiate / let renew) plus a draft notice letter. Output is a dated renewal action report. Nobody is messaged and no money moves. Demo contracts \u2014 Spice House Cafe, scan date 2026-12-01. No email/sheet step (no Google APIs on this VM).",
+    "height": 300,
+    "width": 460
+   }
+  },
+  {
+   "id": "b97da2de-5054-499f-95e5-da9743e4fdf0",
+   "name": "Submit Contract Register",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    320
+   ],
+   "notes": "POST the contract register here (JSON): {business, as_of: '2026-12-01', contracts: [{supplier, type, end_date: 'YYYY-MM-DD', notice_days, auto_renew, price_per_month_usd, escalator_pct}]}.",
+   "parameters": {
+    "httpMethod": "POST",
+    "options": {},
+    "path": "renewal",
+    "responseMode": "responseNode"
+   },
+   "webhookId": "aa0390c3-9a06-4d83-b3e8-e7a666c42115"
+  },
+  {
+   "id": "9b710d2e-59bc-40b1-9341-57a6f70e74ce",
+   "name": "Compute Notice Deadlines",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    320
+   ],
+   "parameters": {
+    "jsCode": "const body = $json.body || $json;\nconst business = body.business || 'Business';\nconst asOfStr = body.as_of || '2026-12-01';\nconst contractsIn = Array.isArray(body.contracts) ? body.contracts : [];\nfunction parseDate(s) {\n  if (typeof s !== 'string') return null;\n  const m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);\n  if (!m) return null;\n  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));\n  return isNaN(d.getTime()) ? null : d;\n}\nfunction fmt(d) { return d.toISOString().slice(0, 10); }\nfunction round2(x) { return Math.round(x * 100) / 100; }\nconst asOf = parseDate(asOfStr);\nif (!asOf) throw new Error('Invalid as_of date: ' + asOfStr);\nconst contracts = [];\nlet dropped = 0;\nfor (const c of contractsIn) {\n  const end = parseDate(c.end_date);\n  const noticeDays = Number(c.notice_days);\n  const price = Number(c.price_per_month_usd);\n  const esc = Number(c.escalator_pct || 0);\n  if (!c.supplier || !end || !isFinite(noticeDays) || noticeDays < 0 || !isFinite(price) || price < 0 || !isFinite(esc) || esc < 0) { dropped++; continue; }\n  const deadline = new Date(end.getTime() - noticeDays * 86400000);\n  const daysToDeadline = Math.round((deadline.getTime() - asOf.getTime()) / 86400000);\n  const escalatorPerMonth = round2(price * esc / 100);\n  const escalatorPerYear = round2(escalatorPerMonth * 12);\n  const annualCost = round2(price * 12);\n  contracts.push({\n    supplier: String(c.supplier), type: String(c.type || 'vendor'),\n    end_date: fmt(end), notice_days: noticeDays,\n    auto_renew: c.auto_renew === true,\n    price_per_month_usd: price, escalator_pct: esc,\n    notice_deadline: fmt(deadline), days_to_deadline: daysToDeadline,\n    escalator_usd_per_month: escalatorPerMonth, escalator_usd_per_year: escalatorPerYear,\n    annual_cost_usd: annualCost, locked_in_usd_per_year: annualCost\n  });\n}\nif (!contracts.length) throw new Error('No valid contracts after parsing');\nreturn [{json: {business, as_of: asOfStr, contracts, contractCount: contracts.length, dropped}}];"
+   }
+  },
+  {
+   "id": "d3dd0f98-60e0-4da1-adc9-45bd209a1ffa",
+   "name": "Band Urgency",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    520,
+    320
+   ],
+   "parameters": {
+    "jsCode": "const d = $json;\nconst contracts = d.contracts.map(c => {\n  const days = c.days_to_deadline;\n  const band = days < 0 ? 'MISSED' : days <= 30 ? 'URGENT' : days <= 60 ? 'SOON' : 'SAFE';\n  return Object.assign({}, c, {band});\n});\nreturn [{json: Object.assign({}, d, {contracts})}];"
+   }
+  },
+  {
+   "id": "8f8ee08f-10e6-49f7-a0bf-b899cca4a7ba",
+   "name": "Flag Auto-Renew + Escalator",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    780,
+    320
+   ],
+   "parameters": {
+    "jsCode": "const d = $json;\nconst counts = {MISSED: 0, URGENT: 0, SOON: 0, SAFE: 0};\nlet totalAtRiskAnnual = 0;\nconst contracts = d.contracts.map(c => {\n  counts[c.band]++;\n  const flags = [];\n  if (c.band !== 'SAFE') {\n    if (c.auto_renew) flags.push('auto-renew trap');\n    if (c.escalator_pct > 0) flags.push(c.escalator_pct + '% escalator');\n    if (c.band === 'MISSED') flags.push('MISSED \u2014 deadline passed, locked in for a new term');\n    totalAtRiskAnnual = Math.round((totalAtRiskAnnual + c.annual_cost_usd) * 100) / 100;\n  }\n  return Object.assign({}, c, {flags});\n});\nconst flaggedContracts = contracts.filter(c => c.flags.length > 0);\nconst hasFlags = flaggedContracts.length > 0;\nreturn [{json: Object.assign({}, d, {contracts, flaggedContracts, flagCount: flaggedContracts.length, hasFlags, counts, totalAtRiskAnnual})}];"
+   }
+  },
+  {
+   "id": "24b02138-76a9-4e15-b1b4-ea95a280934f",
+   "name": "Route Flags",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1040,
+    320
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "d0921bbd-b74a-4866-97fc-98ed109812c2",
+       "leftValue": "={{ $json.hasFlags }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "looseTypeValidation": false,
+    "options": {}
+   }
+  },
+  {
+   "id": "aca7948d-f6dc-4caf-b8b6-ae3d8975680a",
+   "name": "Review Flagged",
+   "type": "@n8n/n8n-nodes-langchain.agent",
+   "typeVersion": 3.1,
+   "position": [
+    1300,
+    160
+   ],
+   "parameters": {
+    "promptType": "define",
+    "text": "={{ '<context>You are a contract assistant for a small cafe. A deterministic checker has already computed every notice deadline and band \u2014 your job is only to decide what to do with the flagged contracts and draft one notice letter.</context>' + '<task>Return ONE JSON object.</task>' + '<input>Business: ' + $json.business + '. Scan date: ' + $json.as_of + '. Flagged contracts: ' + JSON.stringify($json.flaggedContracts) + '. Total at-risk annual spend: $' + $json.totalAtRiskAnnual + '.</input>' + '<format>Return ONLY this JSON, no other text: {\"decisions\": [{\"supplier\": \"...\", \"band\": \"...\", \"decision\": \"cancel\" | \"renegotiate\" | \"let renew\", \"reason\": \"...\", \"action_by\": \"YYYY-MM-DD\"}], \"letter_supplier\": \"...\", \"letter_subject\": \"...\", \"letter_body\": \"...\"}. One decision per flagged contract. The letter is a short formal non-renewal / renegotiation notice for the MOST urgent flagged contract (smallest days_to_deadline), addressed to that supplier, mentioning the end date and the notice deadline.</format>' + '<rules>Use only the numbers given \u2014 never invent a date, price or escalator. A MISSED contract is already locked in for a new term: never say it can still be cancelled before its deadline; say renegotiate and diary the next deadline. An URGENT auto-renew contract should be cancelled in writing before its deadline unless the reason says otherwise. Never recommend letting a contract renew silently.</rules>' }}",
+    "options": {
+     "systemMessage": "You are a contract assistant for a small cafe. Return ONLY the JSON object in the requested format \u2014 no other text, no markdown."
+    }
+   }
+  },
+  {
+   "id": "272f4186-127f-422a-8ffc-5e37e2576915",
+   "name": "Parse Review",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1560,
+    160
+   ],
+   "parameters": {
+    "jsCode": "// The AI Agent outputs {output: '<json>'} only \u2014 recover the decisions via paired item.\nconst base = $('Flag Auto-Renew + Escalator').first().json;\nconst raw = $json.output;\nlet rec = null, text = '';\nif (raw && typeof raw === 'object') { rec = raw; text = JSON.stringify(raw); }\nelse if (typeof raw === 'string') {\n  text = raw.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '').trim();\n  try { rec = JSON.parse(text); }\n  catch (e) {\n    const m = text.match(/\\{[\\s\\S]*\\}/);\n    if (m) { try { rec = JSON.parse(m[0]); } catch (e2) { rec = null; } }\n  }\n}\nlet decisions = (rec && Array.isArray(rec.decisions)) ? rec.decisions : [];\nlet letter = (rec && typeof rec.letter_supplier === 'string' && rec.letter_supplier) ? {supplier: rec.letter_supplier, subject: String(rec.letter_subject || ''), body: String(rec.letter_body || '')} : null;\nif (!decisions.length) {\n  // Deterministic fallback: one decision per flagged contract, from computed data only.\n  decisions = base.flaggedContracts.map(c => {\n    if (c.band === 'MISSED') return {supplier: c.supplier, band: c.band, decision: 'renegotiate', reason: 'The notice deadline ' + c.notice_deadline + ' has passed and the contract has rolled for a new term at $' + c.annual_cost_usd.toFixed(2) + '/yr. Renegotiate now and diary the next notice deadline so it is not missed again.', action_by: c.notice_deadline};\n    if (c.band === 'URGENT') return {supplier: c.supplier, band: c.band, decision: c.auto_renew ? 'cancel' : 'renegotiate', reason: 'Notice deadline ' + c.notice_deadline + ' is ' + c.days_to_deadline + ' days away' + (c.auto_renew ? ' and the contract auto-renews' : '') + (c.escalator_pct > 0 ? ' with a ' + c.escalator_pct + '% escalator (+$' + c.escalator_usd_per_month.toFixed(2) + '/mo, $' + c.escalator_usd_per_year.toFixed(2) + '/yr).' : '.'), action_by: c.notice_deadline};\n    return {supplier: c.supplier, band: c.band, decision: 'renegotiate', reason: 'Notice deadline ' + c.notice_deadline + ' is ' + c.days_to_deadline + ' days away \u2014 start renegotiating before the window closes.', action_by: c.notice_deadline};\n  });\n}\nif (!letter) {\n  const top = base.flaggedContracts.slice().sort((a, b) => a.days_to_deadline - b.days_to_deadline)[0];\n  if (top) {\n    letter = {\n      supplier: top.supplier,\n      subject: 'Notice regarding renewal \u2014 ' + top.supplier + ' contract',\n      body: 'Dear ' + top.supplier + ' team,\\n\\nWe are writing about our ' + top.type + ' contract, which ends on ' + top.end_date + '. Our notice deadline is ' + top.notice_deadline + '.\\n\\nPlease treat this letter as formal notice that we do not wish the contract to renew automatically on its current terms. We would like to discuss renewal terms before the deadline, or confirm the contract ends on ' + top.end_date + '.\\n\\nPlease confirm receipt of this notice in writing.\\n\\nKind regards,\\n' + base.business\n    };\n  }\n}\nreturn {json: Object.assign({}, base, {decisions, letter, aiRawReview: text})};",
+    "mode": "runOnceForEachItem"
+   }
+  },
+  {
+   "id": "281fbdda-140a-44e4-aa42-df936f35234b",
+   "name": "Draft Notice Letter",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1820,
+    160
+   ],
+   "parameters": {
+    "jsCode": "const d = $('Parse Review').first().json;\nlet draftLetter = null;\nif (d.letter) {\n  draftLetter = 'Subject: ' + d.letter.subject + '\\n\\n' + d.letter.body;\n}\nreturn [{json: Object.assign({}, d, {draftLetter})}];"
+   }
+  },
+  {
+   "id": "21ad268c-d9a9-4bdc-bb6d-e42c10d49622",
+   "name": "Clean Review",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1300,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return {json: Object.assign({}, $json, {decisions: [], letter: null, draftLetter: null, reviewNote: 'No renewals need action \u2014 every contract is SAFE (notice deadline more than 60 days away).'})};",
+    "mode": "runOnceForEachItem"
+   }
+  },
+  {
+   "id": "9566ed6d-2c32-4541-9796-774daaf8117c",
+   "name": "Merge",
+   "type": "n8n-nodes-base.merge",
+   "typeVersion": 3,
+   "position": [
+    2080,
+    320
+   ],
+   "parameters": {
+    "mode": "append",
+    "numberInputs": 2,
+    "options": {}
+   }
+  },
+  {
+   "id": "6296657e-2917-4717-bee8-7214f157e0fe",
+   "name": "Groq Chat Model",
+   "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+   "typeVersion": 1,
+   "position": [
+    2340,
+    160
+   ],
+   "parameters": {
+    "model": "openai/gpt-oss-120b",
+    "options": {
+     "temperature": 0.3,
+     "maxTokensToSample": 8000
+    }
+   },
+   "credentials": {
+    "groqApi": {
+     "id": "7JX1ltl0qs1xrSEY",
+     "name": "Groq account"
+    }
+   }
+  },
+  {
+   "id": "bd4c13ea-64a2-4829-bee4-50b095010061",
+   "name": "Build Renewal Report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2340,
+    320
+   ],
+   "parameters": {
+    "jsCode": "// Report data comes from the Merge node (Parse Review + Draft Letter, or Clean Review).\nconst d = $('Merge').first().json;\nfunction money(n) { return '$' + Number(n).toFixed(2); }\nconst rows = d.contracts.map(c => {\n  const fl = c.flags.length ? c.flags.join('; ') : '\u2014';\n  const esc = c.escalator_pct > 0 ? money(c.escalator_usd_per_month) + '/mo' : '\u2014';\n  return '<tr><td>' + c.supplier + '</td><td>' + c.type + '</td><td>' + c.end_date + '</td><td>' + c.notice_deadline + '</td><td>' + c.days_to_deadline + '</td><td><b>' + c.band + '</b></td><td>' + money(c.price_per_month_usd) + '/mo</td><td>' + esc + '</td><td>' + fl + '</td></tr>';\n}).join('');\nconst decisionRows = d.decisions.length ? d.decisions.map(x => '<li><b>' + x.supplier + ' (' + x.band + ') \u2014 ' + x.decision.toUpperCase() + ':</b> ' + x.reason + ' Action by: ' + x.action_by + '.</li>').join('') : '<li>No decisions \u2014 nothing flagged.</li>';\nconst letterBlock = d.draftLetter ? '<h2>Draft notice letter (most urgent contract \u2014 review before sending)</h2><pre>' + d.draftLetter.replace(/</g, '&lt;') + '</pre>' : '';\nconst missedNote = d.contracts.some(c => c.band === 'MISSED') ? '<p><b>Missed deadlines are shown, never hidden:</b> a contract whose notice deadline passed is already locked in for a new term at the annual cost shown.</p>' : '';\nconst html = '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Renewal Action Report</title><style>body{font-family:Arial,sans-serif;margin:32px;color:#222}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:8px;text-align:left}th{background:#f2f2f2}pre{background:#f7f7f7;padding:16px;white-space:pre-wrap}</style></head><body><h1>Renewal Action Report \u2014 ' + d.business + '</h1><p>Scan date: ' + d.as_of + ' \u00b7 ' + d.contractCount + ' contracts \u00b7 MISSED ' + d.counts.MISSED + ' \u00b7 URGENT ' + d.counts.URGENT + ' \u00b7 SOON ' + d.counts.SOON + ' \u00b7 SAFE ' + d.counts.SAFE + ' \u00b7 <b>Total at-risk annual spend ' + money(d.totalAtRiskAnnual) + '</b></p><table><tr><th>Supplier</th><th>Type</th><th>Ends</th><th>Notice deadline</th><th>Days left</th><th>Band</th><th>Price</th><th>Escalator</th><th>Flags</th></tr>' + rows + '</table><h2>Renewal decisions</h2><ul>' + decisionRows + '</ul>' + letterBlock + missedNote + '<p>Notice deadline = contract end date minus the notice window in days. Bands: MISSED = deadline passed, URGENT = 30 days or less, SOON = 31\u201360 days, SAFE = over 60 days. Nobody was messaged and no money moves \u2014 this is an action report for the owner to approve.</p></body></html>';\nreturn [{json: {html, business: d.business, as_of: d.as_of, contractCount: d.contractCount, counts: d.counts, totalAtRiskAnnual: d.totalAtRiskAnnual, contracts: d.contracts, flaggedContracts: d.flaggedContracts, flagCount: d.flagCount, decisions: d.decisions, draftLetter: d.draftLetter, reviewNote: d.reviewNote || null}}];"
+   }
+  },
+  {
+   "id": "ac3efd2c-eeb5-4657-a213-78e38b269c04",
+   "name": "Respond \u2014 Renewal Report",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    2600,
+    320
+   ],
+   "parameters": {
+    "respondWith": "text",
+    "responseBody": "={{ JSON.stringify($json) }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Content-Type",
+        "value": "application/json; charset=utf-8"
+       }
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "pinData": {},
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

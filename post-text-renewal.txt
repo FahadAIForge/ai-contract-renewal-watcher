@@ -1,0 +1,28 @@
+Your software renewed itself last Tuesday.
+
+You found out when the invoice arrived.
+
+Most B2B contracts auto-renew unless you cancel in writing — usually 30–90 days before the end date. Miss the window by a day and you're locked in for another full term.
+
+I built the AI Contract Renewal Watcher to catch that before it happens.
+
+How it works:
+A small business posts its contract register — supplier, type, end date, notice window, auto-renew, price, escalator. Code computes every notice deadline (end date minus notice days) and bands each contract: MISSED, URGENT (30 days or less), SOON (31–60), SAFE (over 60). AI reviews only the flagged contracts and writes a renewal decision — cancel, renegotiate, or let it renew — plus a draft notice letter. The output is a dated renewal action report. Nobody is messaged, no money moves.
+
+Why it matters:
+- WorldCC + Ironclad (2025): organisations lose an average of 11% of contract value after signing.
+- Zylo's 2024 SaaS Management Index: companies use only 49% of the licences they provision.
+- Common Paper's 2026 benchmark of 16,140 cloud agreements: 87% auto-renew, and ~70% need 30 days' notice to cancel.
+
+Live-tested today on a demo cafe's contracts (scan date 1 Dec 2026):
+- POS software: URGENT — notice deadline in 9 days, auto-renew trap + 5% escalator ($9/mo, $108/yr). AI: cancel in writing before 10 Dec, draft letter included.
+- Copier lease: URGENT — 90-day notice means the deadline is 31 Dec, 30 days out. AI: cancel before the deadline.
+- Internet provider: MISSED — deadline passed 15 days ago, locked in for a new term at $1,140/yr. Shown, never hidden. AI: renegotiate now and diary the next deadline.
+- Delivery-app subscription: SOON — deadline 15 Jan, 45 days out, auto-renew noted.
+- Two contracts SAFE, zero flags — clean, nothing to do.
+
+The deadline maths is deterministic code, never AI arithmetic. The AI only decides what to do with the flagged ones — and it never invents a clause, a date, or a price.
+
+Want this watching your contracts?
+
+DM me "RENEW" and I'll walk you through it.
